@@ -21,6 +21,10 @@ A Clash Meta GUI based on <a href="https://github.com/tauri-apps/tauri">Tauri</a
   <a href="./README.md">简体中文</a>
 </p>
 
+## Windows game exclusions
+
+This fork adds a **Games** page to Clash Verge Rev for Windows. Choose which games bypass the VPN or respond to a prompt when a game starts. [English setup guide](./docs/README_en.md#game-exclusions-on-windows).
+
 ## Preview
 
 | Dark                             | Light                             |

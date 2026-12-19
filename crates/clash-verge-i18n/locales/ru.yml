@@ -1,5 +1,10 @@
 _version: 1
 notifications:
+  gameDetected:
+    question: Добавить игру в исключения VPN?
+    bypass: Исключить
+    later: Позже
+    ignore: Больше не спрашивать
   dashboardToggled:
     title: Панель
     body: Видимость панели обновлена.

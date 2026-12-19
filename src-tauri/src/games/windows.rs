@@ -76,9 +76,9 @@ pub fn active(installs: &[Install], settings: &Settings, mut tracked: Vec<u32>) 
         .collect()
 }
 
-pub async fn prompt(app_id: &str, name: &str, path: &str, ru: bool) -> Result<Option<Choice>> {
+pub async fn prompt(app_id: &str, name: &str, path: &str) -> Result<Option<Choice>> {
     let xml = XmlDocument::new()?;
-    xml.LoadXml(&HSTRING::from(toast_xml(name, path, ru)))?;
+    xml.LoadXml(&HSTRING::from(toast_xml(name, path)))?;
     let toast = ToastNotification::CreateToastNotification(&xml)?;
     let (send, mut receive) = tokio::sync::mpsc::channel(1);
     let clicked = send.clone();
@@ -110,15 +110,15 @@ pub async fn prompt(app_id: &str, name: &str, path: &str, ru: bool) -> Result<Op
 }
 
 // Portable installations may have no registered Start menu shortcut for toasts.
-pub async fn dialog(name: &str, path: &str, ru: bool) -> Option<Choice> {
-    let (question, direct, later, ignore) = prompt_labels(ru);
+pub async fn dialog(name: &str, path: &str) -> Option<Choice> {
+    let (question, direct, later, ignore) = prompt_labels();
     let result = rfd::AsyncMessageDialog::new()
         .set_title(format!("Clash Verge • {name}"))
         .set_description(format!("{question}\n{path}"))
         .set_buttons(rfd::MessageButtons::YesNoCancelCustom(
-            later.into(),
-            direct.into(),
-            ignore.into(),
+            later,
+            direct.clone(),
+            ignore.clone(),
         ))
         .show()
         .await;

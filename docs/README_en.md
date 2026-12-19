@@ -21,6 +21,17 @@ A Clash Meta GUI built with <a href="https://github.com/tauri-apps/tauri">Tauri<
   <a href="../README.md">简体中文</a>
 </p>
 
+## Game exclusions on Windows
+
+1. Open **Settings**, choose **Language** and select **English**. The Games page and new game notifications follow this setting.
+2. Select **Rule** mode on the Proxies page. Open **Games** and click **Scan** to refresh your Steam and Epic Games libraries.
+3. Enable **Bypass VPN** for a game. If the game is missing, click **Add game** and select its main executable. If several files match, use **Select .exe** on the game card.
+4. Open **Exclusions** to review your choices. Turn off **Bypass VPN** to return a game to the profile’s normal routing rules.
+
+With **Ask when a game starts** enabled, opening a detected game offers three choices. **Bypass VPN** saves the exclusion, **Not now** dismisses the prompt for this launch, and **Don't ask again** silences future prompts for that executable. Click **Ask again** on the game card to restore them.
+
+Exclusions use the full executable path and apply to new connections routed through Clash in Rule mode. Restart an already running game if necessary. A separate launcher keeps its own routing. Settings are stored locally in `games.yaml` and survive subscription updates.
+
 ## Preview
 
 | Dark                                | Light                                 |

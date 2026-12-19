@@ -12,12 +12,12 @@
     "restore": "Ask again",
     "forget": "Remove from library",
     "empty": "No games found",
-    "hint": "Scan Steam and Epic Games or add an .exe file.",
+    "hint": "Scan your Steam and Epic Games libraries or select a game’s .exe file.",
     "mode": "Exclusions only apply in Rule mode. Switch modes to activate them.",
-    "help": "Only new connections from the selected .exe bypass the VPN. Restart the game if needed.",
+    "help": "The exclusion applies to new connections from the selected .exe. Restart the game if needed.",
     "error": "Could not load the game library.",
     "none": "No matching games",
-    "select": "Select the game executable, not the launcher"
+    "select": "Select the game's main .exe file"
   },
   "components": {
     "navigation": {

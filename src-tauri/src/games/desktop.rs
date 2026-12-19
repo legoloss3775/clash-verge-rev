@@ -182,14 +182,12 @@ pub async fn cover(root: String) -> Result<Option<String>> {
 }
 
 async fn ask(name: String, path: String) -> Result<()> {
-    let language = Config::verge().await.data_arc().language.clone();
-    let ru = clash_verge_i18n::current_language(language.as_deref()).starts_with("ru");
     let id = &Handle::app_handle().config().identifier;
-    let answer = match windows::prompt(id, &name, &path, ru).await {
+    let answer = match windows::prompt(id, &name, &path).await {
         Ok(answer) => answer,
         Err(error) => {
             logging!(warn, Type::Config, "Game toast unavailable: {error}");
-            windows::dialog(&name, &path, ru).await
+            windows::dialog(&name, &path).await
         }
     };
     if let Some(choice) = answer {

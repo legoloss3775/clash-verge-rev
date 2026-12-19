@@ -71,23 +71,25 @@ pub fn cards(installs: &[Install], settings: &Settings) -> Vec<GameCard> {
 }
 
 #[cfg(any(windows, test))]
-pub fn prompt_labels(ru: bool) -> (&'static str, &'static str, &'static str, &'static str) {
-    if ru {
-        (
-            "Добавить игру в исключения VPN?",
-            "Исключить",
-            "Позже",
-            "Больше не спрашивать",
-        )
-    } else {
-        ("Bypass the VPN for this game?", "Exclude", "Later", "Don't ask again")
-    }
+pub fn prompt_labels() -> (String, String, String, String) {
+    (
+        clash_verge_i18n::t!("notifications.gameDetected.question").into_owned(),
+        clash_verge_i18n::t!("notifications.gameDetected.bypass").into_owned(),
+        clash_verge_i18n::t!("notifications.gameDetected.later").into_owned(),
+        clash_verge_i18n::t!("notifications.gameDetected.ignore").into_owned(),
+    )
 }
 
 #[cfg(any(windows, test))]
-pub fn toast_xml(name: &str, exe: &str, ru: bool) -> String {
-    let (question, direct, later, ignore) = prompt_labels(ru);
-    let escape = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+pub fn toast_xml(name: &str, exe: &str) -> String {
+    let (question, direct, later, ignore) = prompt_labels();
+    let escape = |text: &str| {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let [question, direct, later, ignore] = [question, direct, later, ignore].map(|text| escape(&text));
     let name = escape(name);
     let exe = escape(exe);
     format!(
@@ -129,8 +131,9 @@ mod tests {
     }
     #[test]
     fn escape_manifest_text_in_toasts() {
-        let xml = toast_xml("A & B <test>", "game.exe", true);
+        let xml = toast_xml("A & B <test>", "game.exe");
         assert!(xml.contains("A &amp; B &lt;test&gt;"));
-        assert!(xml.contains("Исключить"));
+        assert!(xml.contains("arguments=\"direct\""));
+        assert!(!xml.contains("notifications.gameDetected."));
     }
 }

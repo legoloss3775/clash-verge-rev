@@ -1,5 +1,10 @@
 _version: 1
 notifications:
+  gameDetected:
+    question: Bypass the VPN for this game?
+    bypass: Bypass VPN
+    later: Not now
+    ignore: Don't ask again
   dashboardToggled:
     title: Painel
     body: A visibilidade do painel foi atualizada.
