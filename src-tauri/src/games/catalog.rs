@@ -76,7 +76,7 @@ fn epic(data: &str) -> Option<Install> {
     })
 }
 
-fn files(dir: &Path) -> impl Iterator<Item = PathBuf> {
+fn files(dir: &Path) -> impl Iterator<Item = PathBuf> + use<> {
     fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -91,7 +91,11 @@ fn candidate(path: &Path) -> bool {
             "launcher",
             "unins",
             "setup",
-            "crash",
+            "crashreport",
+            "crashhandler",
+            "crashpad",
+            "crashdump",
+            "start_protected_game",
             "anticheat",
             "anti_cheat",
             "redist",
@@ -107,6 +111,15 @@ fn candidate(path: &Path) -> bool {
         .any(|word| s.contains(word))
 }
 
+fn packaged_game(relative: &Path) -> bool {
+    relative
+        .components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case("binaries"))
+        && relative
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().ends_with("-shipping.exe"))
+}
+
 impl Install {
     pub fn matches(&self, path: &Path) -> bool {
         let lower = path.to_string_lossy().to_lowercase();
@@ -114,11 +127,17 @@ impl Install {
         let Ok(relative) = Path::new(&lower).strip_prefix(&root) else {
             return false;
         };
-        candidate(relative)
-            && self
-                .exe
-                .as_ref()
-                .is_none_or(|exe| Path::new(&exe.to_string_lossy().to_lowercase()) == Path::new(&lower))
+        if !candidate(relative) {
+            return false;
+        }
+        let Some(exe) = &self.exe else {
+            return true;
+        };
+        if Path::new(&exe.to_string_lossy().to_lowercase()) == Path::new(&lower) {
+            return true;
+        }
+        // Unreal launchers often start a separate packaged executable below Binaries.
+        packaged_game(relative)
     }
 }
 
@@ -136,10 +155,36 @@ fn cover(cache: &Path, id: &str) -> Option<PathBuf> {
     })
 }
 
-fn single_executable(root: &Path) -> Option<PathBuf> {
-    let mut candidates = files(root).filter(|path| path.strip_prefix(root).is_ok_and(candidate) && path.is_file());
-    let first = candidates.next()?;
-    candidates.next().is_none().then_some(first)
+// Prefer the actual game over a top-level launcher. Limit probes to the two
+// common package layouts rather than walking an entire Steam library.
+fn detected_executable(root: &Path, declared: Option<PathBuf>) -> Option<PathBuf> {
+    if declared.as_ref().is_some_and(|p| p.parent() != Some(root)) {
+        return declared;
+    }
+    let folders = fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            entry.file_type().is_ok_and(|t| t.is_dir()) && !entry.file_name().eq_ignore_ascii_case("engine")
+        })
+        .map(|entry| entry.path());
+    let mut packaged = std::iter::once(root.to_owned())
+        .chain(folders)
+        .flat_map(|dir| files(&dir.join("Binaries").join("Win64")))
+        .filter(|p| {
+            p.strip_prefix(root)
+                .is_ok_and(|relative| packaged_game(relative) && candidate(relative))
+                && p.is_file()
+        });
+    if let Some(game) = packaged.next() {
+        return packaged.next().is_none().then_some(game);
+    }
+    declared.or_else(|| {
+        let mut candidates = files(root).filter(|path| path.strip_prefix(root).is_ok_and(candidate) && path.is_file());
+        let first = candidates.next()?;
+        candidates.next().is_none().then_some(first)
+    })
 }
 
 pub fn scan(steam_dir: Option<PathBuf>, epic_dir: Option<PathBuf>) -> Vec<Install> {
@@ -157,7 +202,6 @@ pub fn scan(steam_dir: Option<PathBuf>, epic_dir: Option<PathBuf>) -> Vec<Instal
                     continue;
                 };
                 if let Some(mut item) = steam(&apps, &data).filter(|i| i.root.is_dir()) {
-                    item.exe = single_executable(&item.root);
                     item.cover = fields(&data, "appid").pop().and_then(|id| cover(&cache, &id));
                     games.push(item);
                 }
@@ -174,6 +218,9 @@ pub fn scan(steam_dir: Option<PathBuf>, epic_dir: Option<PathBuf>) -> Vec<Instal
     }
     games.sort_by_key(|i| i.root.to_string_lossy().to_lowercase());
     games.dedup_by(|a, b| a.root.to_string_lossy().to_lowercase() == b.root.to_string_lossy().to_lowercase());
+    for item in &mut games {
+        item.exe = detected_executable(&item.root, item.exe.take());
+    }
     games.sort_by_key(|i| i.name.to_lowercase());
     games
 }
@@ -235,6 +282,14 @@ mod tests {
         assert_eq!(scan_local()[0].exe, Some(game.join("Game.exe")));
         fs::write(game.join("Other.exe"), [])?;
         assert!(scan_local()[0].exe.is_none());
+        let binaries = game.join("Demo").join("Binaries").join("Win64");
+        fs::create_dir_all(&binaries)?;
+        let packaged = binaries.join("Demo-Win64-Shipping.exe");
+        fs::write(&packaged, [])?;
+        fs::write(binaries.join("CrashReportClient.exe"), [])?;
+        assert_eq!(scan_local()[0].exe, Some(packaged));
+        fs::write(binaries.join("Demo2-Win64-Shipping.exe"), [])?;
+        assert!(scan_local()[0].exe.is_none());
         Ok(())
     }
 
@@ -245,5 +300,26 @@ mod tests {
         assert!(!item.matches(Path::new("games/Rally/Launcher.exe")));
         assert!(item.matches(Path::new("games/Rally/Binaries/Win64/Rally.exe")));
         Ok(())
+    }
+
+    #[test]
+    fn foreground_game_can_differ_from_the_bootstrap_executable() {
+        let item = Install {
+            name: "Rally".into(),
+            root: "games/Rally".into(),
+            exe: Some("games/Rally/Rally.exe".into()),
+            cover: None,
+        };
+        assert!(item.matches(Path::new("games/Rally/Rally/Binaries/Win64/Rally-Win64-Shipping.exe")));
+        assert!(!item.matches(Path::new("games/Rally/start_protected_game.exe")));
+        assert!(!item.matches(Path::new("games/Rally/Tools/Editor.exe")));
+        assert!(!item.matches(Path::new("games/Rally2/Binaries/Other.exe")));
+    }
+
+    #[test]
+    fn game_titles_can_contain_crash() {
+        assert!(candidate(Path::new("CrashBandicoot.exe")));
+        assert!(!candidate(Path::new("CrashHandler.exe")));
+        assert!(!candidate(Path::new("CrashPad_Handler.exe")));
     }
 }
