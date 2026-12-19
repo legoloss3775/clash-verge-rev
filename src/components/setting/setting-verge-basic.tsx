@@ -209,6 +209,7 @@ const SettingVergeBasic = ({ onError }: Props) => {
         >
           <Select size="small" sx={{ width: 140, '> div': { py: '7.5px' } }}>
             {Object.values(navigationItems).map((page) => {
+              if (page === navigationItems.games && OS !== 'windows') return null
               return (
                 <MenuItem key={page.path} value={page.path}>
                   {t(page.label)}

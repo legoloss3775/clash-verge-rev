@@ -8,6 +8,7 @@ import { commands } from './bindings'
 import type {
   ChainAction,
   DownloadEvent,
+  GameAction,
   JsonValue,
   ListenerProbe,
   ProxyPortSettings,
@@ -109,6 +110,14 @@ export async function patchProfile(index: string, profile: ProfilePatch) {
 
 export async function getClashInfo() {
   return commands.getClashInfo()
+}
+
+export function gameLibrary(action: GameAction) {
+  return commands.gameLibrary(action)
+}
+
+export function gameCover(root: string) {
+  return commands.gameCover(root)
 }
 
 // Fallback mode read independent of strict mihomo `/configs` deserialization.

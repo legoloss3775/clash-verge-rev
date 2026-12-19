@@ -1,4 +1,24 @@
 {
+  "games": {
+    "add": "Add game",
+    "scan": "Scan",
+    "all": "All games",
+    "direct": "Exclusions",
+    "prompts": "Ask when a game starts",
+    "search": "Search games",
+    "bypass": "Bypass VPN",
+    "choose": "Select .exe",
+    "missing": "File not found",
+    "restore": "Ask again",
+    "forget": "Remove from library",
+    "empty": "No games found",
+    "hint": "Scan Steam and Epic Games or add an .exe file.",
+    "mode": "Exclusions only apply in Rule mode. Switch modes to activate them.",
+    "help": "Only new connections from the selected .exe bypass the VPN. Restart the game if needed.",
+    "error": "Could not load the game library.",
+    "none": "No matching games",
+    "select": "Select the game executable, not the launcher"
+  },
   "components": {
     "navigation": {
       "tabs": {
@@ -7,6 +27,7 @@
         "profiles": "پروفایل‌ها",
         "connections": "اتصالات",
         "rules": "قوانین",
+        "games": "بازی‌ها",
         "logs": "لاگ‌ها",
         "unlock": "Test",
         "settings": "تنظیمات"

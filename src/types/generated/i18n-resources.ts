@@ -245,6 +245,7 @@ export interface TranslationResources {
           }
           tabs: {
             connections: string
+            games: string
             home: string
             logs: string
             profiles: string
@@ -291,6 +292,26 @@ export interface TranslationResources {
           quitCoreStopFailed: string
           restartCoreStopFailed: string
         }
+      }
+      games: {
+        add: string
+        all: string
+        bypass: string
+        choose: string
+        direct: string
+        empty: string
+        error: string
+        forget: string
+        help: string
+        hint: string
+        missing: string
+        mode: string
+        none: string
+        prompts: string
+        restore: string
+        scan: string
+        search: string
+        select: string
       }
     }
     logs: {

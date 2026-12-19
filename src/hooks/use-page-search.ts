@@ -10,8 +10,12 @@ const initialSearch: SearchState = {
   useRegularExpression: false,
 }
 
-const searches: Record<'connections' | 'rules' | 'logs', SearchState> = {
+const searches: Record<
+  'connections' | 'rules' | 'logs' | 'games',
+  SearchState
+> = {
   connections: initialSearch,
+  games: initialSearch,
   rules: initialSearch,
   logs: initialSearch,
 }

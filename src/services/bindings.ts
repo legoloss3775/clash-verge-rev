@@ -70,6 +70,10 @@ export const commands = {
     __TAURI_INVOKE<null>('patch_clash_mode', { payload }),
   /**  Reads the saved mode without depending on strict mihomo `/configs` deserialization. */
   getClashMode: () => __TAURI_INVOKE<string | null>('get_clash_mode'),
+  gameLibrary: (action: GameAction) =>
+    __TAURI_INVOKE<GameLibrary>('game_library', { action }),
+  gameCover: (root: string) =>
+    __TAURI_INVOKE<string | null>('game_cover', { root }),
   changeClashCore: (clashCore: string) =>
     __TAURI_INVOKE<CommandFailure_Serialize | null>('change_clash_core', {
       clashCore,
@@ -328,6 +332,28 @@ export type FailedOperation =
   | 'systemProxyDisable'
   | 'systemProxyRestore'
   | 'systemProxyGuard'
+
+export type GameAction =
+  | { type: 'list' }
+  | { type: 'scan' }
+  | { type: 'prompts'; enabled: boolean }
+  | { type: 'select'; path: string; direct: boolean }
+  | { type: 'forget'; path: string }
+
+export type GameCard = {
+  name: string
+  root: string | null
+  path: string | null
+  direct: boolean
+  ignored: boolean
+  available: boolean
+  artwork: boolean
+}
+
+export type GameLibrary = {
+  prompts: boolean
+  games: GameCard[]
+}
 
 /**  Define the `profiles.yaml` schema */
 export type IProfiles = IProfiles_Serialize | IProfiles_Deserialize
