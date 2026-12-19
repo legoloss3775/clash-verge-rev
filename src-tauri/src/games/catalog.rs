@@ -1,0 +1,210 @@
+use serde::Deserialize;
+use std::{
+    fs,
+    path::{Component, Path, PathBuf},
+};
+
+#[derive(Clone)]
+pub struct Install {
+    pub name: String,
+    pub root: PathBuf,
+    pub exe: Option<PathBuf>,
+    pub cover: Option<PathBuf>,
+}
+
+fn fields(data: &str, key: &str) -> Vec<String> {
+    let mut chars = data.chars();
+    let mut values = Vec::new();
+    let mut take = false;
+    while chars.any(|c| c == '"') {
+        let mut token = String::new();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => break,
+                '\\' => token.push(chars.next().unwrap_or_default()),
+                _ => token.push(c),
+            }
+        }
+        if take {
+            values.push(token);
+            take = false;
+        } else {
+            take = token.eq_ignore_ascii_case(key);
+        }
+    }
+    values
+}
+
+fn relative(value: &str) -> bool {
+    !value.is_empty() && Path::new(value).components().all(|c| matches!(c, Component::Normal(_)))
+}
+
+fn steam(apps: &Path, data: &str) -> Option<Install> {
+    let folder = fields(data, "installdir").pop()?;
+    let name = fields(data, "name").pop()?;
+    if !relative(&folder) || folder.contains(['/', '\\']) || name == "Steamworks Common Redistributables" {
+        return None;
+    }
+    Some(Install {
+        name,
+        root: apps.join("common").join(folder),
+        exe: None,
+        cover: None,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Manifest {
+    display_name: String,
+    install_location: PathBuf,
+    launch_executable: String,
+}
+
+fn epic(data: &str) -> Option<Install> {
+    let manifest: Manifest = serde_json::from_str(data.trim_start_matches('\u{feff}')).ok()?;
+    if !relative(&manifest.launch_executable) {
+        return None;
+    }
+    let exe = manifest.install_location.join(manifest.launch_executable);
+    Some(Install {
+        name: manifest.display_name,
+        root: manifest.install_location,
+        exe: Some(exe),
+        cover: None,
+    })
+}
+
+fn files(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+}
+
+fn candidate(path: &Path) -> bool {
+    let s = path.to_string_lossy().to_lowercase();
+    s.ends_with(".exe")
+        && ![
+            "launcher",
+            "unins",
+            "setup",
+            "crash",
+            "anticheat",
+            "anti_cheat",
+            "redist",
+            "helper",
+            "updater",
+            "steamweb",
+            "battleye",
+            "_be.exe",
+            "installer",
+            "prereq",
+        ]
+        .iter()
+        .any(|word| s.contains(word))
+}
+
+impl Install {
+    pub fn matches(&self, path: &Path) -> bool {
+        let lower = path.to_string_lossy().to_lowercase();
+        let root = self.root.to_string_lossy().to_lowercase();
+        let Ok(relative) = Path::new(&lower).strip_prefix(&root) else {
+            return false;
+        };
+        candidate(relative)
+            && self
+                .exe
+                .as_ref()
+                .is_none_or(|exe| Path::new(&exe.to_string_lossy().to_lowercase()) == Path::new(&lower))
+    }
+}
+
+fn cover(cache: &Path, id: &str) -> Option<PathBuf> {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let old = cache.join(format!("{id}_library_600x900.jpg"));
+    if old.is_file() {
+        return Some(old);
+    }
+    files(&cache.join(id)).find(|p| {
+        p.file_name().is_some_and(|s| s.to_string_lossy().contains("600x900"))
+            && p.extension().is_some_and(|s| s == "jpg")
+    })
+}
+
+pub fn scan(steam_dir: Option<PathBuf>, epic_dir: Option<PathBuf>) -> Vec<Install> {
+    let mut games = Vec::new();
+    if let Some(base) = steam_dir {
+        let cache = base.join("appcache/librarycache");
+        let vdf = fs::read_to_string(base.join("steamapps/libraryfolders.vdf")).unwrap_or_default();
+        let mut libraries = vec![base];
+        libraries.extend(fields(&vdf, "path").into_iter().map(PathBuf::from));
+        for apps in libraries.into_iter().map(|dir| dir.join("steamapps")) {
+            for file in files(&apps).filter(|p| p.extension().is_some_and(|s| s == "acf")) {
+                let Ok(data) = fs::read_to_string(file) else {
+                    continue;
+                };
+                if let Some(mut item) = steam(&apps, &data).filter(|i| i.root.is_dir()) {
+                    item.cover = fields(&data, "appid").pop().and_then(|id| cover(&cache, &id));
+                    games.push(item);
+                }
+            }
+        }
+    }
+    if let Some(dir) = epic_dir {
+        games.extend(
+            files(&dir)
+                .filter(|p| p.extension().is_some_and(|s| s == "item"))
+                .filter_map(|p| epic(&fs::read_to_string(p).ok()?))
+                .filter(|i| i.root.is_dir()),
+        );
+    }
+    games.sort_by_key(|i| i.root.to_string_lossy().to_lowercase());
+    games.dedup_by(|a, b| a.root == b.root);
+    games.sort_by_key(|i| i.name.to_lowercase());
+    games
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn steam_libraries_and_titles_support_escaped_paths() {
+        let vdf = r#""libraryfolders" { "0" { "path" "C:\\Steam" } "1" { "path" "D:\\Мои игры" } }"#;
+        assert_eq!(fields(vdf, "path"), [r"C:\Steam", r"D:\Мои игры"]);
+        let acf = r#""AppState" { "appid" "123" "name" "Space War" "installdir" "Space" }"#;
+        let item = steam(Path::new("steamapps"), acf).unwrap();
+        assert_eq!(item.name, "Space War");
+        assert_eq!(item.root, Path::new("steamapps/common/Space"));
+        assert!(steam(Path::new("steamapps"), &acf.replace("Space\"", "../bin\"")).is_none());
+    }
+    #[test]
+    fn epic_manifest_selects_only_the_game() {
+        let data = r#"{"DisplayName":"Rocket","InstallLocation":"Games/Rocket","LaunchExecutable":"bin/rocket.exe"}"#;
+        let item = epic(data).unwrap();
+        assert!(item.matches(Path::new("Games/Rocket/bin/rocket.exe")));
+        assert!(!item.matches(Path::new("Games/Rocket/launcher.exe")));
+        assert!(epic(&data.replace("bin/", "../")).is_none());
+    }
+    #[test]
+    fn steam_detection_rejects_helpers_and_sibling_folders() {
+        let item = Install {
+            name: "Game".into(),
+            root: "games/action".into(),
+            exe: None,
+            cover: None,
+        };
+        for path in [
+            "games/action2/game.exe",
+            "games/action/CrashReportClient.exe",
+            "games/action/setup.exe",
+            "games/action/Launcher.exe",
+            "games/action/EasyAntiCheat/start.exe",
+        ] {
+            assert!(!item.matches(Path::new(path)), "{path}");
+        }
+        assert!(item.matches(Path::new("games/action/bin/game.exe")));
+    }
+}
