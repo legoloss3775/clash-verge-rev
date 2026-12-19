@@ -94,6 +94,8 @@ async fn resolve_setup() {
     Handle::refresh_clash();
     refresh_tray_menu().await;
     resolve_done();
+    #[cfg(windows)]
+    crate::games::start();
 }
 
 fn init_scheme() {

@@ -12,6 +12,7 @@ mod constants;
 mod core;
 mod enhance;
 mod feat;
+mod games;
 pub mod ipc;
 mod process;
 pub mod utils;

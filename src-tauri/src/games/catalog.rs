@@ -66,11 +66,12 @@ fn epic(data: &str) -> Option<Install> {
     if !relative(&manifest.launch_executable) {
         return None;
     }
-    let exe = manifest.install_location.join(manifest.launch_executable);
+    let relative = Path::new(&manifest.launch_executable);
+    let exe = candidate(relative).then(|| manifest.install_location.join(relative).components().collect());
     Some(Install {
         name: manifest.display_name,
         root: manifest.install_location,
-        exe: Some(exe),
+        exe,
         cover: None,
     })
 }
@@ -135,6 +136,12 @@ fn cover(cache: &Path, id: &str) -> Option<PathBuf> {
     })
 }
 
+fn single_executable(root: &Path) -> Option<PathBuf> {
+    let mut candidates = files(root).filter(|path| path.strip_prefix(root).is_ok_and(candidate) && path.is_file());
+    let first = candidates.next()?;
+    candidates.next().is_none().then_some(first)
+}
+
 pub fn scan(steam_dir: Option<PathBuf>, epic_dir: Option<PathBuf>) -> Vec<Install> {
     let mut games = Vec::new();
     if let Some(base) = steam_dir {
@@ -142,12 +149,15 @@ pub fn scan(steam_dir: Option<PathBuf>, epic_dir: Option<PathBuf>) -> Vec<Instal
         let vdf = fs::read_to_string(base.join("steamapps/libraryfolders.vdf")).unwrap_or_default();
         let mut libraries = vec![base];
         libraries.extend(fields(&vdf, "path").into_iter().map(PathBuf::from));
+        libraries.sort_by_key(|dir| dir.to_string_lossy().to_lowercase());
+        libraries.dedup_by(|a, b| a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase());
         for apps in libraries.into_iter().map(|dir| dir.join("steamapps")) {
             for file in files(&apps).filter(|p| p.extension().is_some_and(|s| s == "acf")) {
                 let Ok(data) = fs::read_to_string(file) else {
                     continue;
                 };
                 if let Some(mut item) = steam(&apps, &data).filter(|i| i.root.is_dir()) {
+                    item.exe = single_executable(&item.root);
                     item.cover = fields(&data, "appid").pop().and_then(|id| cover(&cache, &id));
                     games.push(item);
                 }
@@ -163,7 +173,7 @@ pub fn scan(steam_dir: Option<PathBuf>, epic_dir: Option<PathBuf>) -> Vec<Instal
         );
     }
     games.sort_by_key(|i| i.root.to_string_lossy().to_lowercase());
-    games.dedup_by(|a, b| a.root == b.root);
+    games.dedup_by(|a, b| a.root.to_string_lossy().to_lowercase() == b.root.to_string_lossy().to_lowercase());
     games.sort_by_key(|i| i.name.to_lowercase());
     games
 }
@@ -171,22 +181,24 @@ pub fn scan(steam_dir: Option<PathBuf>, epic_dir: Option<PathBuf>) -> Vec<Instal
 mod tests {
     use super::*;
     #[test]
-    fn steam_libraries_and_titles_support_escaped_paths() {
+    fn steam_libraries_and_titles_support_escaped_paths() -> anyhow::Result<()> {
         let vdf = r#""libraryfolders" { "0" { "path" "C:\\Steam" } "1" { "path" "D:\\Мои игры" } }"#;
         assert_eq!(fields(vdf, "path"), [r"C:\Steam", r"D:\Мои игры"]);
         let acf = r#""AppState" { "appid" "123" "name" "Space War" "installdir" "Space" }"#;
-        let item = steam(Path::new("steamapps"), acf).unwrap();
+        let item = steam(Path::new("steamapps"), acf).ok_or_else(|| anyhow::anyhow!("Missing Steam game"))?;
         assert_eq!(item.name, "Space War");
         assert_eq!(item.root, Path::new("steamapps/common/Space"));
         assert!(steam(Path::new("steamapps"), &acf.replace("Space\"", "../bin\"")).is_none());
+        Ok(())
     }
     #[test]
-    fn epic_manifest_selects_only_the_game() {
+    fn epic_manifest_selects_only_the_game() -> anyhow::Result<()> {
         let data = r#"{"DisplayName":"Rocket","InstallLocation":"Games/Rocket","LaunchExecutable":"bin/rocket.exe"}"#;
-        let item = epic(data).unwrap();
+        let item = epic(data).ok_or_else(|| anyhow::anyhow!("Missing Epic game"))?;
         assert!(item.matches(Path::new("Games/Rocket/bin/rocket.exe")));
         assert!(!item.matches(Path::new("Games/Rocket/launcher.exe")));
         assert!(epic(&data.replace("bin/", "../")).is_none());
+        Ok(())
     }
     #[test]
     fn steam_detection_rejects_helpers_and_sibling_folders() {
@@ -206,5 +218,32 @@ mod tests {
             assert!(!item.matches(Path::new(path)), "{path}");
         }
         assert!(item.matches(Path::new("games/action/bin/game.exe")));
+    }
+    #[test]
+    fn library_scanning_resolves_a_single_game_but_never_guesses_between_executables() -> std::io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let apps = temp.path().join("steamapps");
+        let game = apps.join("common").join("Demo");
+        fs::create_dir_all(&game)?;
+        fs::write(
+            apps.join("appmanifest_42.acf"),
+            r#""appid" "42" "name" "Game" "installdir" "Demo""#,
+        )?;
+        fs::write(game.join("setup.exe"), [])?;
+        fs::write(game.join("Game.exe"), [])?;
+        let scan_local = || scan(Some(temp.path().to_owned()), None);
+        assert_eq!(scan_local()[0].exe, Some(game.join("Game.exe")));
+        fs::write(game.join("Other.exe"), [])?;
+        assert!(scan_local()[0].exe.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn epic_launcher_does_not_hide_the_foreground_game() -> anyhow::Result<()> {
+        let data = r#"{"DisplayName":"Rally","InstallLocation":"games/Rally","LaunchExecutable":"Launcher.exe"}"#;
+        let item = epic(data).ok_or_else(|| anyhow::anyhow!("Missing Epic game"))?;
+        assert!(!item.matches(Path::new("games/Rally/Launcher.exe")));
+        assert!(item.matches(Path::new("games/Rally/Binaries/Win64/Rally.exe")));
+        Ok(())
     }
 }

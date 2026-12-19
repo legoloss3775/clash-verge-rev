@@ -79,17 +79,16 @@ impl Settings {
 pub struct Launches(BTreeSet<(u32, String)>);
 
 impl Launches {
+    pub fn tracked(&self) -> Vec<u32> {
+        self.0.iter().map(|(pid, _)| *pid).collect()
+    }
+
     pub fn started(&mut self, active: &[(u32, String)], settings: &Settings) -> Vec<String> {
         let current: BTreeSet<_> = active.iter().cloned().collect();
+        let continuing: BTreeSet<_> = current.intersection(&self.0).map(|(_, path)| path).collect();
         let mut paths = BTreeSet::new();
         for (_, path) in current.difference(&self.0) {
-            if settings.prompts
-                && settings.choice(path) == Choice::Ask
-                && !self
-                    .0
-                    .iter()
-                    .any(|(pid, old)| old == path && current.contains(&(*pid, old.clone())))
-            {
+            if settings.prompts && settings.choice(path) == Choice::Ask && !continuing.contains(path) {
                 paths.insert(path.clone());
             }
         }
@@ -115,7 +114,7 @@ mod tests {
     }
 
     #[test]
-    fn dismissal_lasts_until_exit_and_ignore_survives_restart() {
+    fn dismissal_lasts_until_exit_and_ignore_survives_restart() -> anyhow::Result<()> {
         let mut settings = Settings::default();
         let mut launches = Launches::default();
         let active = [(42, GAME.to_owned())];
@@ -124,9 +123,10 @@ mod tests {
         launches.started(&[], &settings);
         assert_eq!(launches.started(&active, &settings), [GAME]);
         settings.set(GAME, Choice::Ignore);
-        let saved = serde_json::to_string(&settings).unwrap();
-        let restored = serde_json::from_str(&saved).unwrap();
+        let saved = serde_json::to_string(&settings)?;
+        let restored = serde_json::from_str(&saved)?;
         assert!(Launches::default().started(&active, &restored).is_empty());
+        Ok(())
     }
 
     #[test]

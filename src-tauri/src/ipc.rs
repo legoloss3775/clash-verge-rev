@@ -40,6 +40,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::patch_clash_config,
             cmd::patch_clash_mode,
             cmd::get_clash_mode,
+            cmd::games::game_library,
+            cmd::games::game_cover,
             cmd::change_clash_core,
             cmd::get_runtime_config,
             cmd::get_proxy_view,
